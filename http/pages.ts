@@ -39,8 +39,8 @@ export function makePageServer(rt: Runtime, pagesRoot: string, renderPage?: Rend
     // expand component tags in page HTML; assets (.js/.css/…) pass through
     if (isPage && renderPage && res.status === 200) {
       let out = await renderPage(await res.text());
-      if (injectBeforeHeadEnd && out.includes("</head>")) out = out.replace("</head>", injectBeforeHeadEnd + "</head>");
-      if (injectBeforeBodyEnd && out.includes("</body>")) out = out.replace("</body>", injectBeforeBodyEnd + "</body>");
+      if (injectBeforeHeadEnd && out.includes("</head>")) out = out.replace("</head>", () => injectBeforeHeadEnd + "</head>");
+      if (injectBeforeBodyEnd && out.includes("</body>")) out = out.replace("</body>", () => injectBeforeBodyEnd + "</body>");
       return new Response(out, { headers: res.headers });
     }
     return res;

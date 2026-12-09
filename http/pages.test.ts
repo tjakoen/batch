@@ -43,6 +43,14 @@ describe("makePageServer injection seams", () => {
     expect(out).toContain(`<i>body</i></body>`);
   });
 
+  test("injected markup containing $ patterns lands verbatim", async () => {
+    const hostile = `<script>var a='$&',b='$$',c='$\`';</script>`;
+    const serve = makePageServer(bunRuntime, dir, identity, hostile, hostile);
+    const out = await (await serve("/")).text();
+    expect(out).toContain(`${hostile}</head>`);
+    expect(out).toContain(`${hostile}</body>`);
+  });
+
   test("assets pass through untouched (no injection outside pages)", async () => {
     const serve = makePageServer(bunRuntime, dir, identity, `<i>body</i>`, `<i>head</i>`);
     const out = await (await serve("/asset.js")).text();
