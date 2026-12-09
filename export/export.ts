@@ -11,7 +11,8 @@
 //
 // Zero third-party deps: node fs/path + the global fetch. Pure path/rewrite logic lives in rewrite.ts.
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, extname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, extname, join, parse, resolve, sep } from "node:path";
 import { extractRefs, normalizeBasePath, rewriteRefs, rewriteOrigin, routeToDistPath, scanModuleImports } from "./rewrite.ts";
 
 /** A static-asset dir served under a URL prefix, copied verbatim (e.g. { prefix:"/styles", dir:"./grain/styles" }). */
@@ -42,6 +43,9 @@ export interface ExportConfig {
   basePath?: string;
   /** Real deploy origin, swapped in for the crawl origin in sitemap.xml/robots.txt. Optional. */
   publicOrigin?: string;
+  /** Per-request timeout in ms for every crawl fetch. Default 30000. A route that never answers
+   *  is reported as a failed page instead of hanging the export. */
+  timeoutMs?: number;
   log?: (msg: string) => void;
 }
 
@@ -53,14 +57,31 @@ export interface ExportReport {
   assets: { prefix: string; files: number }[];
   modules: string[];
   warnings: string[];
+  /** True only when every page and every data route was written. Check this, not just `warnings`. */
+  ok: boolean;
 }
 
 // Text extensions get a base-path rewrite; everything else (fonts, images) is copied byte-for-byte.
 const isTest = (name: string) => /\.test\.[cm]?[jt]sx?$/.test(name);
 
-async function fetchText(url: string): Promise<{ status: number; body: string }> {
-  const r = await fetch(url);
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+async function fetchText(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
+  const r = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   return { status: r.status, body: await r.text() };
+}
+
+/** `distDir` is wiped before every export, so refuse any path that is, or contains, somewhere the
+ *  caller is standing: the cwd, an ancestor of it, the filesystem root, or the home directory.
+ *  `env` is injectable so the rule is testable without deleting anything real. */
+export function assertSafeDist(dist: string, env: { cwd: string; home: string } = { cwd: process.cwd(), home: homedir() }): void {
+  const d = resolve(dist);
+  const cwd = resolve(env.cwd);
+  const refuse = (why: string) => { throw new Error(`refusing to remove distDir ${d}: ${why}`); };
+  if (d === parse(d).root) refuse("it is the filesystem root");
+  if (d === resolve(env.home)) refuse("it is the home directory");
+  if (d === cwd) refuse("it is the current directory");
+  if (cwd.startsWith(d + sep)) refuse("it contains the current directory");
 }
 
 async function writeInto(distDir: string, rel: string, body: string): Promise<number> {
@@ -106,6 +127,8 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
   const dist = resolve(cfg.distDir);
   const warnings: string[] = [];
 
+  assertSafeDist(dist);
+  const timeoutMs = cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist, { recursive: true });
   log(`[export] → ${dist}${bp ? `  (base path ${bp})` : "  (root host)"}`);
@@ -115,7 +138,7 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
   const writtenHtml: { route: string; html: string }[] = [];
   for (const route of cfg.pages) {
     try {
-      const { status, body } = await fetchText(cfg.baseURL + route);
+      const { status, body } = await fetchText(cfg.baseURL + route, timeoutMs);
       if (status !== 200) { pages.push({ route, status, bytes: 0, ok: false, error: `HTTP ${status}` }); log(`  ✗ ${route} (HTTP ${status})`); continue; }
       const html = rewriteRefs(cfg.transformPage ? cfg.transformPage(route, body) : body, ".html", bp);
       const bytes = await writeInto(dist, routeToDistPath(route, true), html);
@@ -132,7 +155,7 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
   const dataRoutes: ExportReport["dataRoutes"] = [];
   for (const route of cfg.dataRoutes ?? []) {
     try {
-      const { status, body } = await fetchText(cfg.baseURL + route);
+      const { status, body } = await fetchText(cfg.baseURL + route, timeoutMs);
       if (status !== 200) { dataRoutes.push({ route, status, ok: false }); log(`  ✗ ${route} (HTTP ${status})`); continue; }
       const ext = extname(route).toLowerCase();
       let out = rewriteRefs(body, ext, bp);
@@ -161,7 +184,7 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
     if (moduleSeen.has(route)) continue;
     moduleSeen.add(route);
     try {
-      const { status, body } = await fetchText(cfg.baseURL + route);
+      const { status, body } = await fetchText(cfg.baseURL + route, timeoutMs);
       if (status !== 200) { warnings.push(`module ${route} → HTTP ${status}; the frozen graph is incomplete.`); continue; }
       await writeInto(dist, routeToDistPath(route, false), rewriteRefs(body, ".js", bp));
       modules.push(route);
@@ -206,5 +229,7 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
 
   const okPages = pages.filter((p) => p.ok).length;
   log(`[export] done: ${okPages}/${pages.length} pages, ${dataRoutes.filter((d) => d.ok).length}/${(cfg.dataRoutes ?? []).length} data routes, ${modules.length} frozen modules, ${assets.reduce((s, a) => s + a.files, 0)} asset files.`);
-  return { distDir: dist, basePath: bp, pages, dataRoutes, assets, modules, warnings };
+  const ok = pages.every((p) => p.ok) && dataRoutes.every((d) => d.ok);
+  if (!ok) log(`[export] INCOMPLETE: ${pages.filter((p) => !p.ok).length} page(s) and ${dataRoutes.filter((d) => !d.ok).length} data route(s) failed; do not ship this dist.`);
+  return { distDir: dist, basePath: bp, pages, dataRoutes, assets, modules, warnings, ok };
 }

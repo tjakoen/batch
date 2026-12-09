@@ -4,7 +4,7 @@ import { expect, test, describe, beforeAll, afterAll } from "bun:test";
 import { mkdtemp, mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportSite } from "./export.ts";
+import { assertSafeDist, exportSite } from "./export.ts";
 
 let server: ReturnType<typeof Bun.serve>;
 let baseURL: string;
@@ -30,6 +30,7 @@ beforeAll(async () => {
       if (p === "/grain") return html(`<h1>grain</h1><script src="/scripts/x.js"></script>`);
       if (p === "/search.json") return Response.json({ pages: [{ title: "Grain", url: "/grain" }] });
       if (p === "/sitemap.xml") return new Response(`<loc>${new URL(req.url).origin}/grain</loc>`, { headers: { "Content-Type": "application/xml" } });
+      if (p === "/hang") return new Promise<Response>(() => {});   // never answers
       if (p === "/missing") return new Response("nope", { status: 404 });
       return new Response("not found", { status: 404 });
     },
@@ -120,5 +121,60 @@ describe("exportSite — subpath host (base path)", () => {
     const xml = await readFile(join(out, "sitemap.xml"), "utf8");
     expect(xml).toContain("https://example.com/grain");
     expect(xml).not.toContain(baseURL);
+  });
+});
+
+describe("assertSafeDist refuses a distDir that removing would wreck", () => {
+  // Pure, with cwd and home injected: no test here can delete anything real.
+  const env = { cwd: "/home/u/proj/site", home: "/home/u" };
+  const refuses = (d: string) => expect(() => assertSafeDist(d, env)).toThrow(/refusing to remove/i);
+
+  test("the cwd, an ancestor of the cwd, the filesystem root and home", () => {
+    refuses("/home/u/proj/site");
+    refuses("/home/u/proj");
+    refuses("/home/u");
+    refuses("/home");
+    refuses("/");
+  });
+
+  test("a subdirectory of the cwd, or a sibling, is fine", () => {
+    expect(() => assertSafeDist("/home/u/proj/site/dist", env)).not.toThrow();
+    expect(() => assertSafeDist("/home/u/proj/out", env)).not.toThrow();
+  });
+});
+
+describe("exportSite applies the guard before it removes anything", () => {
+  test("distDir '.' inside a throwaway cwd is refused and its files survive", async () => {
+    const tmp = await mkdtemp(join(tmpdir(), "batch-guard-"));
+    const work = join(tmp, "a", "b");
+    await mkdir(work, { recursive: true });
+    await writeFile(join(work, "keep.txt"), "keep");
+    const before = process.cwd();
+    process.chdir(work);
+    try {
+      await expect(exportSite({ baseURL, distDir: ".", pages: [] })).rejects.toThrow(/refusing to remove/i);
+      await expect(exportSite({ baseURL, distDir: "..", pages: [] })).rejects.toThrow(/refusing to remove/i);
+    } finally { process.chdir(before); }
+    expect(await exists(join(work, "keep.txt"))).toBe(true);
+  });
+});
+
+describe("failures are stated in the report, not left to the caller", () => {
+  test("a route that never answers times out instead of hanging the export", async () => {
+    const report = await exportSite({ baseURL, distDir: join(dist, "hang"), pages: ["/hang"], timeoutMs: 150 });
+    expect(report.pages[0]!.ok).toBe(false);
+    expect(report.ok).toBe(false);
+  });
+
+  test("ok is true when every page and data route succeeded", async () => {
+    const report = await exportSite({ baseURL, distDir: join(dist, "all-ok"), pages: ["/", "/grain"], dataRoutes: ["/search.json"] });
+    expect(report.ok).toBe(true);
+  });
+
+  test("a failing page or data route makes ok false", async () => {
+    const page = await exportSite({ baseURL, distDir: join(dist, "bad-page"), pages: ["/missing"] });
+    expect(page.ok).toBe(false);
+    const data = await exportSite({ baseURL, distDir: join(dist, "bad-data"), pages: [], dataRoutes: ["/missing"] });
+    expect(data.ok).toBe(false);
   });
 });
