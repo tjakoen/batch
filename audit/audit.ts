@@ -23,6 +23,8 @@ export interface AuditConfig {
       affordances (grain counts [data-surface] etc.) without batch knowing the vocabulary. */
   selectors?: Record<string, string>;
   viewport?: { width: number; height: number };
+  /** Passed to `chromium.launch`, for a custom executable or sandbox flags in CI. */
+  launchOptions?: Parameters<typeof chromium.launch>[0];
 }
 
 export interface Perf {
@@ -115,19 +117,30 @@ async function auditPage(
 /** Run the audit against an already-running app. The caller owns booting/killing the server. */
 export async function audit(config: AuditConfig): Promise<AuditReport> {
   const { baseURL, pages: paths, endpoints = [], selectors = {} } = config;
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: config.viewport ?? { width: 1200, height: 850 } });
-  const pages: PageReport[] = [];
-  for (const path of paths) {
-    process.stdout.write(`[audit] ${path} … `);
-    const r = await auditPage(page, baseURL, path, selectors);
-    pages.push(r);
-    console.log(r.ok ? `ok (${r.perf!.status}, ${kb(r.perf!.jsBytes)} JS / ${kb(r.perf!.wireBytes)} total, ${r.perf!.requests} req, load ${r.perf!.loadMs}ms)` : `skip (${r.error})`);
+  let browser: Awaited<ReturnType<typeof chromium.launch>>;
+  try {
+    browser = await chromium.launch(config.launchOptions);
+  } catch (e) {
+    throw new Error(`audit could not launch chromium (${(e as Error).message.split("\n")[0]}). Install it with: bunx playwright install chromium`, { cause: e });
   }
-  await browser.close();
+  const pages: PageReport[] = [];
+  try {
+    const page = await browser.newPage({ viewport: config.viewport ?? { width: 1200, height: 850 } });
+    for (const path of paths) {
+      process.stdout.write(`[audit] ${path} … `);
+      const r = await auditPage(page, baseURL, path, selectors);
+      pages.push(r);
+      console.log(r.ok ? `ok (${r.perf!.status}, ${kb(r.perf!.jsBytes)} JS / ${kb(r.perf!.wireBytes)} total, ${r.perf!.requests} req, load ${r.perf!.loadMs}ms)` : `skip (${r.error})`);
+    }
+  } finally {
+    await browser.close();   // a page that throws must not leak a chromium process
+  }
 
   const endpointStatus: Record<string, number> = {};
-  for (const e of endpoints) { try { endpointStatus[e] = (await fetch(`${baseURL}${e}`)).status; } catch { endpointStatus[e] = 0; } }
+  for (const e of endpoints) {
+    try { endpointStatus[e] = (await fetch(`${baseURL}${e}`, { signal: AbortSignal.timeout(10_000) })).status; }
+    catch { endpointStatus[e] = 0; }
+  }
 
   return { generatedAgainst: baseURL, pages, endpoints: endpointStatus };
 }
@@ -139,6 +152,7 @@ const endpointLine = (e: string, status: number) => `\`${e}\` ${status === 200 ?
     label) plus an endpoints list. Consumers wrap this with their own narrative / verdicts. */
 export function renderTables(report: AuditReport, selectorLabels: string[] = []): string {
   const okp = report.pages.filter((p) => p.ok);
+  const endpointRows = Object.entries(report.endpoints).map(([e, status]) => `- ${endpointLine(e, status)}`);
   const selCols = selectorLabels.map((l) => ` ${l} |`).join("");
   const selDivs = selectorLabels.map(() => ":--:|").join("");
   const rows = okp.map((p) => {
@@ -149,5 +163,6 @@ export function renderTables(report: AuditReport, selectorLabels: string[] = [])
   }).join("\n");
   return `| Page | TTFB | Load | Wire | JS | Req | Blocking | Title | Desc | Canon | OG | 1×H1 | JSON-LD |${selCols}\n` +
     `|------|------|------|------|----|-----|----------|:-----:|:----:|:-----:|:--:|:----:|:-------:|${selDivs}\n` +
-    `${rows}`;
+    `${rows}` +
+    (endpointRows.length ? `\n\n${endpointRows.join("\n")}` : "");
 }
