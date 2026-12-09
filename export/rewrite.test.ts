@@ -6,7 +6,7 @@ describe("scanModuleImports", () => {
   test("resolves relative static/export-from/side-effect/dynamic specifiers against the module path", () => {
     const js = `import { a } from "./contract.js";\nexport { b } from "../shared/util.js";\n` +
       `import "./boot.js";\nconst m = await import("./lazy.js");`;
-    expect(scanModuleImports(js, "/modules/grain/ai/client-door.js").sort()).toEqual([
+    expect(scanModuleImports(js, "/modules/grain/ai/client-door.js").toSorted()).toEqual([
       "/modules/grain/ai/boot.js", "/modules/grain/ai/contract.js",
       "/modules/grain/ai/lazy.js", "/modules/grain/shared/util.js",
     ]);
@@ -109,7 +109,7 @@ describe("rewriteRefs — JSON url fields", () => {
 describe("extractRefs", () => {
   test("collects absolute href/src, strips fragment/query, dedupes", () => {
     const html = `<a href="/grain#top">g</a><link href="/grain?v=1"><script src="/scripts/x.js"></script>`;
-    expect(extractRefs(html).sort()).toEqual(["/grain", "/scripts/x.js"]);
+    expect(extractRefs(html).toSorted()).toEqual(["/grain", "/scripts/x.js"]);
   });
   test("ignores relative, protocol-relative, scheme, and hash refs", () => {
     const html = `<a href="about">r</a><a href="//cdn/x">p</a><a href="https://y">e</a><a href="#s">h</a><a href="mailto:a@b">m</a>`;

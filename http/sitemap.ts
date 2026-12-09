@@ -32,7 +32,7 @@ export function createSitemap(pagesRoot: string, extraRoutes: () => string[] = (
       }),
       ...extraRoutes(),
     ]);
-    cache = [...set].sort();
+    cache = [...set].toSorted();
     return cache;
   }
 

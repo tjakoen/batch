@@ -223,7 +223,7 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
       if (!resolves(path)) dead.add(path);
     }
   if (dead.size)
-    warnings.push(`${dead.size} internal link(s) point outside the export (expected for operable surfaces excluded per §18): ${[...dead].sort().join(", ")}`);
+    warnings.push(`${dead.size} internal link(s) point outside the export (expected for operable surfaces excluded per §18): ${[...dead].toSorted().join(", ")}`);
 
   for (const w of warnings) log(`  ⚠ ${w}`);
 

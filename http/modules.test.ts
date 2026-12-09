@@ -10,7 +10,7 @@ describe("findServerOnlyImports", () => {
   test("passes relative + url imports, flags bare (server-only/npm) imports", () => {
     const src = `import a from "./x.ts";\nimport b from "../y.ts";\nimport c from "https://cdn/z.js";\n` +
       `import fs from "node:fs";\nimport { x } from "bun";\nimport htmx from "htmx";`;
-    expect(findServerOnlyImports(src).sort()).toEqual(["bun", "htmx", "node:fs"]);
+    expect(findServerOnlyImports(src).toSorted()).toEqual(["bun", "htmx", "node:fs"]);
   });
   test("honors the allowlist", () => {
     expect(findServerOnlyImports(`import x from "htmx";`, ["htmx"])).toEqual([]);
