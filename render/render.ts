@@ -186,6 +186,7 @@ export function createRenderer(config: RenderConfig) {
   // renderPage() (an arbitrary HTML document that may contain component tags).
   async function transform(
     rawTpl: string, data: any, props: Record<string, string>, name: string, bindAttrs: string[],
+    chain: string[] = [],
   ): Promise<string> {
     const tpl = expandSelfClosing(rawTpl);
     const r = (p: string) => resolvePath(data, p);
@@ -236,11 +237,11 @@ export function createRenderer(config: RenderConfig) {
             if (!eachRes.found) onMissing(name, eachPath);     // typo'd each= is a dev signal, not silent ""
             const arr = eachRes.value;
             jobs.push(Array.isArray(arr)
-              ? Promise.all(arr.map(d => render(comp, d, childProps))).then(a => a.join(""))
+              ? Promise.all(arr.map(d => renderIn(comp, d, childProps, chain))).then(a => a.join(""))
               : Promise.resolve(""));                          // found-but-null/empty → intentional blank
           } else {
             const slice = dataPath != null ? r(dataPath).value : data;
-            jobs.push(render(comp, slice, childProps));
+            jobs.push(renderIn(comp, slice, childProps, chain));
           }
           el.replace(`<!--slot:${idx}-->`, { html: true });
         },
@@ -254,10 +255,21 @@ export function createRenderer(config: RenderConfig) {
     return html;
   }
 
-  async function render(name: string, data: any, props: Record<string, string> = {}): Promise<string> {
+  // `chain` is the component path from the entry point down to here. A template that includes
+  // itself (directly or through another component) would otherwise recurse until the process
+  // dies with no message, so the depth is bounded and the error names the path.
+  const MAX_DEPTH = 32;
+  async function renderIn(name: string, data: any, props: Record<string, string>, parents: string[]): Promise<string> {
+    const chain = [...parents, name];
+    if (chain.length > MAX_DEPTH) {
+      throw new Error(`component cycle: ${chain.slice(-4).join(" > ")} (more than ${MAX_DEPTH} levels deep)`);
+    }
     const { html: rawTpl, bindAttrs } = await template(name);
     const tpl = applyProps(rawTpl, props);             // PASS 0 — config
-    return transform(tpl, data, props, name, bindAttrs);
+    return transform(tpl, data, props, name, bindAttrs, chain);
+  }
+  function render(name: string, data: any, props: Record<string, string> = {}): Promise<string> {
+    return renderIn(name, data, props, []);
   }
 
   // Render an arbitrary HTML document (a page), expanding any component tags it

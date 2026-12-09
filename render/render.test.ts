@@ -136,3 +136,25 @@ test("stripHtmlComments keeps whitespace, and ends a comment at the first arrow"
   // being swallowed by a greedy match.
   expect(stripHtmlComments("<!-- a --> keep <!-- c -->")).toBe(" keep ");
 });
+
+test("a component that includes itself throws a clear error naming it", async () => {
+  const loop = createRenderer({ templates: { "a-b": `<div><a-b></a-b></div>` }, missing: "ignore" });
+  await expect(loop.render("a-b", {})).rejects.toThrow(/component cycle.*a-b > a-b/);
+});
+
+test("two components that include each other throw a cycle error", async () => {
+  const loop = createRenderer({
+    templates: { "a-b": `<i><c-d></c-d></i>`, "c-d": `<b><a-b></a-b></b>` },
+    missing: "ignore",
+  });
+  await expect(loop.renderPage("<a-b></a-b>")).rejects.toThrow(/component cycle.*a-b > c-d > a-b/);
+});
+
+test("bounded data-driven recursion still renders", async () => {
+  const tree = createRenderer({
+    templates: { "t-node": `<li data-field="name"></li><t-node each="kids"></t-node>` },
+    missing: "ignore",
+  });
+  const out = await tree.render("t-node", { name: "a", kids: [{ name: "b", kids: [{ name: "c" }] }] });
+  expect(out).toContain(">c<");
+});
