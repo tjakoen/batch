@@ -32,6 +32,9 @@ stack: [bread](https://github.com/tjakoen/bread).
 - **Also:** the composition engine (zero runtime deps) · a generic SSE push hub · sitemap/SEO from
   one source · a framework-generic perf + SEO/AEO audit engine. (The `/catalog` component browser
   moved up to GRAIN, `grain/packages/grain/catalog`.)
+- **Optional peer:** the `audit/` subpath drives Chromium and imports `@playwright/test`, declared as an optional
+  peer dependency. Install it (`bun add -d @playwright/test`, then `bunx playwright install chromium`) only if
+  you import `audit/`. Everything else has zero runtime dependencies.
 
 ## Develop
 

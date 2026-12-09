@@ -1,7 +1,7 @@
 {
   "name": "@tjakoen/batch",
   "version": "0.3.0",
-  "description": "BATCH — a no-build, server-rendered hypermedia substrate (Bun · Addressable · TypeScript · CSS · htmx).",
+  "description": "BATCH — a no-build, server-rendered hypermedia substrate (Bun · Addressable · TypeScript · CSS · works with htmx).",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Tjakoen Stolk <tjakoen.s@gmail.com> (https://tjakoen.github.io)",
@@ -34,6 +34,12 @@
     "check": "tsc --noEmit",
     "test": "bun test",
     "lint": "oxlint"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": { "optional": true }
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",
