@@ -19,9 +19,41 @@ export interface Stream {
   broadcast(event: string, data: unknown): void;
 }
 
-export function createStream(): Stream {
+export interface StreamOptions {
+  /** Most distinct session ids open at once. Default 500. */
+  maxSessions?: number;
+  /** Most streams one session id may hold open. Default 8. */
+  maxPerSession?: number;
+  /** Interval of the `: ping` comment that keeps idle proxies from dropping a quiet stream. Default 25000. */
+  keepAliveMs?: number;
+}
+
+const SESSION_ID = /^[\w-]{1,64}$/;   // the id arrives from a query string: bound it
+
+export function createStream(opts: StreamOptions = {}): Stream {
+  const maxSessions = opts.maxSessions ?? 500;
+  const maxPerSession = opts.maxPerSession ?? 8;
+  const keepAliveMs = opts.keepAliveMs ?? 25_000;
   const enc = new TextEncoder();
   const sessions = new Map<string, Set<Controller>>();
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  // One shared timer, alive only while someone is listening, and unref'd so it never holds a process open.
+  function ensureTimer() {
+    if (timer) return;
+    timer = setInterval(() => {
+      const ping = enc.encode(`: ping\n\n`);
+      for (const [id, set] of sessions) {
+        for (const c of set) { try { c.enqueue(ping); } catch { set.delete(c); } }
+        if (set.size === 0) sessions.delete(id);
+      }
+      stopTimerIfIdle();
+    }, keepAliveMs);
+    (timer as { unref?: () => void }).unref?.();
+  }
+  function stopTimerIfIdle() {
+    if (sessions.size === 0 && timer) { clearInterval(timer); timer = undefined; }
+  }
 
   const frame = (event: string, data: unknown) =>
     enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -31,9 +63,18 @@ export function createStream(): Stream {
     for (const c of set) {
       try { c.enqueue(chunk); } catch { set.delete(c); }   // closed tab → drop quietly
     }
+    if (set.size === 0) {
+      for (const [id, s] of sessions) if (s === set) sessions.delete(id);   // no empty sets left behind
+      stopTimerIfIdle();
+    }
   }
 
   function subscribe(sessionId: string): Response {
+    if (!SESSION_ID.test(sessionId)) return new Response("Bad session id", { status: 400 });
+    const existing = sessions.get(sessionId);
+    if (existing ? existing.size >= maxPerSession : sessions.size >= maxSessions) {
+      return new Response("Too many streams", { status: 429, headers: { "Retry-After": "30" } });
+    }
     let self: Controller | undefined;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -41,6 +82,7 @@ export function createStream(): Stream {
         const set = sessions.get(sessionId) ?? new Set<Controller>();
         set.add(controller);
         sessions.set(sessionId, set);
+        ensureTimer();
         controller.enqueue(enc.encode(`: connected\n\n`));   // comment frame: opens the stream
         // Handshake: a real event emitted AFTER this subscriber is in the set. The client's native
         // `open` fires on response headers, which can arrive BEFORE this `start` runs — so a client
@@ -54,13 +96,13 @@ export function createStream(): Stream {
         if (!set || !self) return;
         set.delete(self);
         if (set.size === 0) sessions.delete(sessionId);
+        stopTimerIfIdle();
       },
     });
     return new Response(body, {
       headers: {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
       },
     });
   }
