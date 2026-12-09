@@ -27,16 +27,34 @@ test("binary assets are served as themselves, never as text/html", async () => {
 });
 
 test("the text and font types the shell already depended on still hold", async () => {
-  expect(await typeOf("app.css")).toBe("text/css");
-  expect(await typeOf("island.js")).toBe("text/javascript");
+  expect(await typeOf("app.css")).toBe("text/css; charset=utf-8");
+  expect(await typeOf("island.js")).toBe("text/javascript; charset=utf-8");
   expect(await typeOf("body.woff2")).toBe("font/woff2");
-  expect(await typeOf("sprite.svg")).toBe("image/svg+xml");
-  expect(await typeOf("data.json")).toBe("application/json");
+  expect(await typeOf("sprite.svg")).toBe("image/svg+xml; charset=utf-8");
+  expect(await typeOf("data.json")).toBe("application/json; charset=utf-8");
 });
 
-test("an unknown or absent extension still falls back to text/html, because routes are pages", async () => {
-  expect(await typeOf("about")).toBe("text/html");
-  expect(await typeOf("weird.qqq")).toBe("text/html");
+test("an absent extension is a page and stays text/html; an unknown extension is never HTML", async () => {
+  expect(await typeOf("about")).toBe("text/html; charset=utf-8");
+  expect(await typeOf("weird.qqq")).toBe("application/octet-stream");
+});
+
+test("the types a PWA and media mount need are served as themselves", async () => {
+  expect(await typeOf("site.webmanifest")).toBe("application/manifest+json");
+  expect(await typeOf("m.wasm")).toBe("application/wasm");
+  expect(await typeOf("app.js.map")).toBe("application/json");
+  expect(await typeOf("a.mp4")).toBe("video/mp4");
+  expect(await typeOf("a.webm")).toBe("video/webm");
+  expect(await typeOf("a.mp3")).toBe("audio/mpeg");
+  expect(await typeOf("a.ttf")).toBe("font/ttf");
+  expect(await typeOf("a.otf")).toBe("font/otf");
+  expect(await typeOf("a.md")).toBe("text/markdown; charset=utf-8");
+  expect(await typeOf("a.csv")).toBe("text/csv; charset=utf-8");
+});
+
+test("an unknown extension is sent with nosniff", async () => {
+  const res = await makeStatic(rt, "/root")("/weird.qqq");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
 });
 
 test("the extension match is case-insensitive (a camera writes IMG_0001.JPG)", async () => {
