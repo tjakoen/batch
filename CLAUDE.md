@@ -31,7 +31,7 @@ The published docs home for the whole stack is <https://tjakoen.github.io>.
 
 - **Imports nothing inward.** `batch/` must not import from `grain/` or `project/` — it's the
   substrate and has to extract cleanly (SPLIT-PLAN). If you need something from above, **add a port
-  (an interface) and inject the concrete thing at the composition root** (`tjakoen.github.io/server.ts`);
+  (an interface) and inject the concrete thing at the composition root** (`tjakoen.github.io/src/server.ts`);
   never reach up.
 - **No-build / native-first governs the *runtime*, not the toolbox.** Two things only: no build step
   (no bundler/transpiler between source and server), and near-zero framework JS shipped to the
@@ -98,7 +98,7 @@ MSYS_NO_PATHCONV=1 docker compose --profile gates run --rm gates-batch
 ```
 
 It installs from the frozen lockfile, then runs the typecheck, the tests and the linter. The
-baseline is 60 pass, 0 fail; anything less is a real regression rather than a local
+baseline is 0 fail; any failure is a real regression rather than a local
 quirk.
 The reason it is not a host run belongs to bread's docs/OPERATING-NOTES.md rather than here, so
 it has one home: a Windows host without Developer Mode cannot create the symlink these fixtures

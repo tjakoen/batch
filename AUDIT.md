@@ -1,6 +1,6 @@
 ---
-audited: never
-result: runbook only
+audited: 2026-12-29
+result: all 15 checks pass
 ---
 
 # AUDIT: the alignment runbook

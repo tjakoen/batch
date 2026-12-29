@@ -1,14 +1,12 @@
 # 🥖 BATCH: the substrate
 
-[![Made with Claude](https://img.shields.io/badge/Made_with-Claude-D97757?logo=anthropic&logoColor=white)](https://tjakoen.github.io/notes/ten-times-zero)
+[![Made with Claude, Codex and DeepSeek](https://img.shields.io/badge/Made_with-Claude_%C2%B7_Codex_%C2%B7_DeepSeek-D97757)](https://portfolio.tjakoen.com/notes/ten-times-zero)
 [![npm](https://img.shields.io/npm/v/@tjakoen/batch?logo=npm&logoColor=white)](https://www.npmjs.com/package/@tjakoen/batch)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
 **B**un · **A**ddressable · **T**ypeScript · **C**SS · **H**tmx: a no-build, server-rendered
-hypermedia substrate. This directory is BATCH itself: the composition engine, HTTP/asset helpers,
-and the audit engine. (The component catalog moved up to GRAIN, `grain/packages/grain/catalog`.) The app that
-proves it out, a personal site whose home route `/` is a live desk you can watch the AI act on
-(server-rendered HTML, htmx for reads/nav, one `/intent` door for writes), lives in
+hypermedia substrate. This repository is BATCH itself: the composition engine, the HTTP and asset
+helpers, the static export and the audit engine. The app that proves it out is
 [tjakoen.github.io](https://github.com/tjakoen/tjakoen.github.io), the composition root that wires
 the stack together.
 
@@ -21,63 +19,81 @@ stack: [bread](https://github.com/tjakoen/bread).
 **Landing:** [tjakoen.github.io/batch](https://tjakoen.github.io/batch/) · **Docs:**
 [tjakoen.github.io/batch/docs](https://tjakoen.github.io/batch/docs).
 
-> BATCH's explanatory docs are canonically homed in the portfolio repo (`tjakoen.github.io/docs/batch/`)
-> and rendered there through MILL. This repo keeps its code, PLAN, and this README; it no longer
-> ships a `docs/` folder.
+> BATCH's explanatory docs are homed in the portfolio repo (`tjakoen.github.io/docs/batch/`) and
+> rendered there through MILL. This repo keeps its code and this README.
 
-**What BATCH gives you** (the full, tiered list is the source in [ARCHITECTURE](https://tjakoen.github.io/batch/docs/architecture) §"What BATCH gives you"):
+## Install
 
-- **Hero:** no build step (Bun runs the TS; even client `.ts` is transpiled on request, no bundler) ·
-  static export as a *projection* of the running server (never a second renderer).
-- **Also:** the composition engine (zero runtime deps) · a generic SSE push hub · sitemap/SEO from
-  one source · a framework-generic perf + SEO/AEO audit engine. (The `/catalog` component browser
-  moved up to GRAIN, `grain/packages/grain/catalog`.)
-- **Optional peer:** the `audit/` subpath drives Chromium and imports `@playwright/test`, declared as an optional
-  peer dependency. Install it (`bun add -d @playwright/test`, then `bunx playwright install chromium`) only if
-  you import `audit/`. Everything else has zero runtime dependencies.
+BATCH runs on [Bun](https://bun.sh) and ships TypeScript source: there is no build and no `dist/`.
+
+```sh
+bun add @tjakoen/batch
+```
+
+## Use
+
+A component is an HTML file with a hyphen in its name. A page is an HTML file under the pages root.
+
+```ts
+// server.ts, beside components/x-hello.html and pages/index.html
+import { createRenderer } from "@tjakoen/batch/render/render.ts";
+import { makePageServer } from "@tjakoen/batch/http/pages.ts";
+import { bunRuntime } from "@tjakoen/batch/platform/bun-runtime.ts";
+
+const renderer = createRenderer({ componentsDir: "components", missing: "warn" });
+const pages = makePageServer(bunRuntime, "pages", (html) => renderer.renderPage(html, { who: "world" }));
+
+Bun.serve({ port: 3000, fetch: (req) => pages(new URL(req.url).pathname) });
+```
+
+```html
+<!-- components/x-hello.html -->
+<p>Hello, <span data-field="who"></span>.</p>
+
+<!-- pages/index.html -->
+<!doctype html>
+<body><x-hello></x-hello></body>
+```
+
+## The bindings
+
+- `data-field="path"` sets an element's text, escaped.
+- `data-bind-<attr>="path"` sets an attribute. In URL attributes, relative URLs and the `http`, `https`, `mailto` and `tel` schemes pass; any other scheme is dropped and reported. `srcdoc` cannot be bound.
+- `each="path"` on a component tag renders it once per item, and `data="path"` narrows the data it sees.
+- A component tag is *replaced* by its template. There are no slots: whatever you write between the tags is discarded, so pass content as attributes.
+
+## What each subpath gives you
+
+| Import | What it does |
+|---|---|
+| `@tjakoen/batch/render/render.ts` | `createRenderer`: the composition engine |
+| `@tjakoen/batch/http/pages.ts` | `makePageServer`: flat-file page routing over the static server |
+| `@tjakoen/batch/http/static.ts` | `makeStatic`: static files with real content types; dotfiles are refused |
+| `@tjakoen/batch/http/stream.ts` | `createStream`: a per-session SSE push hub |
+| `@tjakoen/batch/http/modules.ts` | `makeModuleServer`: client `.ts` transpiled on request behind a client-safe guard |
+| `@tjakoen/batch/http/sitemap.ts`, `llms.ts` | sitemap, robots.txt and llms.txt from one page list |
+| `@tjakoen/batch/assets/style-bundle.ts` | `createStyleBundle`: every component's CSS as one stylesheet, at request time |
+| `@tjakoen/batch/export/export.ts` | `exportSite`: a static copy of a running server, never a second renderer |
+| `@tjakoen/batch/audit/audit.ts` | `audit`: performance and SEO measurements of any site |
+| `@tjakoen/batch/platform/*` | the runtime port, its Bun adapter and the dev file watcher |
+
+BATCH has zero runtime dependencies. The one exception is optional: `audit/` drives Chromium through
+`@playwright/test`, a peer dependency you install only if you import it
+(`bun add -d @playwright/test`, then `bunx playwright install chromium`).
 
 ## Develop
-
-BATCH is a library: it has no server of its own. To work on the package:
 
 ```sh
 bun install
 bun test               # unit + integration
 bun run check          # tsc, erasable-only
+bun run lint           # oxlint
 ```
 
-To see it composed and running, use the composition root
-([tjakoen.github.io](https://github.com/tjakoen/tjakoen.github.io)), which wires BATCH + GRAIN + MILL
-and serves the live site.
-
-## What it shows
-
-- **One folder per component**: `<components-root>/<level>/<name>/<name>.{html,css}` (atoms → molecules → organisms), CSS co-located with its template. The roots are wired by the consumer (`tjakoen.github.io/src/config.ts`, which points at the installed `@tjakoen/grain` package's `components` dir and at its own `view/components`).
-- **Flat-file pages**: `<pages-root>/about.html` → `/about` (here: `tjakoen.github.io/view/pages`); folders only group subpages. URL mirrors the tree. Minimal JS sits in a `<script>` after the UI.
-- **Pages compose components**: rendered through the engine (`renderPage`), so they use atomic tags. Raw HTML belongs inside a component's own `.html`, never in a page.
-- **Sitemap + SEO**: `/catalog` sidebar lists Pages (site map) + Components; the same page list feeds `/sitemap.xml` and `/robots.txt`. Add a page → it appears in all three.
-- **Tokens live up in GRAIN** (`grain/packages/grain/styles`). BATCH ships the *mechanism*, not a theme: it bundles each component's co-located CSS into `/components.css` at request time, no build step.
-- **Animated navigation**: native CSS cross-document View Transitions (`@view-transition { navigation: auto }`); plain `<a href>` loads animate, no client router. Navigate `/` ↔ `/about` to see it (Chromium). Honours `prefers-reduced-motion`.
-- **Component catalog** at `/catalog`: Storybook-style, generated server-side from each component's co-located `<name>.md`. Live render + copyable source + side nav. No build, no deps. Vanilla CSS: **one class per element**, variants as attributes (`.btn[data-variant="soft"]`); pseudo-states forced via `data-force`. Two-layer tokens (primitives → semantic): change a primitive, every panel restyles.
-- **Polymorphic atoms**: one `b-text` renders `h2`/`h3`; one `b-button` for all variants.
-- **Client `.ts` with no bundler**: modules served to the browser are transpiled on request behind a client-safe guard (no `node:`/secrets), so a static-style page ships typed JS with no build.
-- **One write path**: all mutation flows through GRAIN's single door (`POST /intent` → render ops over SSE), not a separate CRUD API. BATCH just provides the generic SSE hub; the vocabulary lives in `grain/packages/grain/ai/*`.
-
-## See it running
-
-BATCH ships no server, so the `/intent` + SSE door runs from the composition root. Clone
+To see it composed and running, clone
 [tjakoen.github.io](https://github.com/tjakoen/tjakoen.github.io) and `bun run dev` there, then open
-`/`: the home route is a live desk where a click and an AI decision are the **same Intent** through
-the one door (`POST /intent`), and the reply streams back as render ops over SSE (the AI spotlight,
-the console narration). Navigate `/` ↔ `/about` for the View Transition.
-
-## Deviation from the doc
-
-`tsconfig.json` needs `allowImportingTsExtensions: true` for `tsc` to accept the
-`.ts`-extension imports the architecture mandates. The doc's recommended-flags
-list omits it.
+`/`: the home route is a live desk where a click and an AI decision are the same Intent.
 
 ---
 
-🤖 **Built with Claude. I don't prompt and pray, I prompt and prove.** Every commit here is
-co-authored with an AI, on purpose. [How I actually work with AI, receipts and all →](https://tjakoen.github.io/notes/ten-times-zero)
+🤖 **Built with Claude, Codex and DeepSeek. I don't prompt and pray, I prompt and prove.** Every change here was made with an AI, on purpose, and every commit carries my name. [How I actually work with AI, receipts and all →](https://portfolio.tjakoen.com/notes/ten-times-zero)
