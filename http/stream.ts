@@ -24,7 +24,8 @@ export interface StreamOptions {
   maxSessions?: number;
   /** Most streams one session id may hold open. Default 8. */
   maxPerSession?: number;
-  /** Interval of the `: ping` comment that keeps idle proxies from dropping a quiet stream. Default 25000. */
+  /** Interval of the `: ping` comment that keeps a quiet stream from being dropped. Default 8000, under
+   *  `Bun.serve`'s 10 second idle timeout; keep it below your server's `idleTimeout`. */
   keepAliveMs?: number;
 }
 
@@ -33,7 +34,7 @@ const SESSION_ID = /^[\w-]{1,64}$/;   // the id arrives from a query string: bou
 export function createStream(opts: StreamOptions = {}): Stream {
   const maxSessions = opts.maxSessions ?? 500;
   const maxPerSession = opts.maxPerSession ?? 8;
-  const keepAliveMs = opts.keepAliveMs ?? 25_000;
+  const keepAliveMs = opts.keepAliveMs ?? 8_000;
   const enc = new TextEncoder();
   const sessions = new Map<string, Set<Controller>>();
   let timer: ReturnType<typeof setInterval> | undefined;

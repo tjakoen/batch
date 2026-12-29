@@ -90,3 +90,21 @@ test("no hop-by-hop Connection header (invalid under HTTP/2)", async () => {
   expect(res.headers.get("connection")).toBeNull();
   await res.body!.cancel();
 });
+
+// Bun.serve closes a connection idle for 10 s by default: the ping has to beat it with no tuning.
+test("the default keep-alive survives Bun.serve's default idle timeout", async () => {
+  const hub = createStream();
+  const server = Bun.serve({ port: 0, fetch: () => hub.subscribe("idle") });
+  try {
+    const reader = (await fetch(`http://localhost:${server.port}/`)).body!.getReader();
+    const until = Date.now() + 14_000;
+    let acc = "";
+    while (Date.now() < until && acc.split(": ping").length < 3) {
+      const { value, done } = await reader.read();
+      expect(done).toBe(false);
+      acc += dec.decode(value);
+    }
+    expect(acc.split(": ping").length).toBe(3);   // one ping before the 10 s mark, one after it
+    await reader.cancel();
+  } finally { server.stop(true); }
+}, 30_000);
