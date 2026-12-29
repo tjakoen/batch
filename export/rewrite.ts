@@ -38,8 +38,11 @@ const isEmpty = (bp: string) => bp === "";
 /** HTML: rewrite the URL-bearing attributes + inline `url(..)` in <style>/style="". */
 function rewriteHtml(html: string, bp: string): string {
   // href="/..", src="/..", action="/..", srcset="/..", poster="/..", data-src="/.."
-  const attr = /\b(href|src|action|srcset|poster|data-src)=(["'])(\/(?!\/)[^"']*)\2/gi;
+  const attr = /\b(href|src|action|poster|data-src)=(["'])(\/(?!\/)[^"']*)\2/gi;
   let out = html.replace(attr, (_m, name, q, url) => `${name}=${q}${bp}${url}${q}`);
+  // srcset is a comma-separated list: every root-absolute candidate gets the prefix, not just the first.
+  out = out.replace(/\b(srcset)=(["'])([^"']*)\2/gi, (_m, name, q, list: string) =>
+    `${name}=${q}${list.replace(/(^\s*|,\s*)(?=\/(?!\/))/g, (sep) => sep + bp)}${q}`);
   out = rewriteCssUrls(out, bp);   // covers <style> blocks and inline style="" url(..)
   return out;
 }

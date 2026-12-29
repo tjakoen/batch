@@ -57,7 +57,7 @@ export interface ExportReport {
   assets: { prefix: string; files: number }[];
   modules: string[];
   warnings: string[];
-  /** True only when every page and every data route was written. Check this, not just `warnings`. */
+  /** True only when every page, data route, client module and asset was written. Check this, not just `warnings`. */
   ok: boolean;
 }
 
@@ -84,7 +84,10 @@ export function assertSafeDist(dist: string, env: { cwd: string; home: string } 
   if (cwd.startsWith(d + sep)) refuse("it contains the current directory");
 }
 
-async function writeInto(distDir: string, rel: string, body: string): Promise<number> {
+// Data routes rewritten as text; any other extension is written byte for byte.
+const TEXT_EXT = new Set(["", ".css", ".csv", ".htm", ".html", ".js", ".json", ".md", ".mjs", ".svg", ".txt", ".webmanifest", ".xml"]);
+
+async function writeInto(distDir: string, rel: string, body: string | Uint8Array): Promise<number> {
   const dest = join(distDir, rel);
   await mkdir(dirname(dest), { recursive: true });
   await writeFile(dest, body);
@@ -102,6 +105,7 @@ async function copyAssetDir(srcDir: string, destDir: string, bp: string, warn: (
     catch (error) { warn(`asset directory ${dir} could not be read: ${String(error)}; the export is incomplete.`); return; }
     for (const e of entries) {
       if (isTest(e.name)) continue;                       // never ship *.test.* to a public site
+      if (e.name.startsWith(".") && e.name !== ".well-known") continue;   // nor dotfiles
       const from = join(dir, e.name), to = join(out, e.name);
       if (e.isDirectory()) { await walk(from, to); continue; }
       const ext = extname(e.name).toLowerCase();
@@ -155,10 +159,17 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
   const dataRoutes: ExportReport["dataRoutes"] = [];
   for (const route of cfg.dataRoutes ?? []) {
     try {
-      const { status, body } = await fetchText(cfg.baseURL + route, timeoutMs);
+      const r = await fetch(cfg.baseURL + route, { signal: AbortSignal.timeout(timeoutMs) });
+      const status = r.status;
       if (status !== 200) { dataRoutes.push({ route, status, ok: false }); log(`  ✗ ${route} (HTTP ${status})`); continue; }
       const ext = extname(route).toLowerCase();
-      let out = rewriteRefs(body, ext, bp);
+      if (!TEXT_EXT.has(ext)) {
+        await writeInto(dist, routeToDistPath(route, false), new Uint8Array(await r.arrayBuffer()));
+        dataRoutes.push({ route, status, ok: true });
+        log(`  ✓ ${route}`);
+        continue;
+      }
+      let out = rewriteRefs(await r.text(), ext, bp);
       if (ext === ".xml" || ext === ".txt") {
         out = rewriteOrigin(out, cfg.baseURL, cfg.publicOrigin);
         if (!cfg.publicOrigin && out.includes(cfg.baseURL))
@@ -179,17 +190,19 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
   const modules: string[] = [];
   const moduleQueue = [...(cfg.moduleEntries ?? [])];
   const moduleSeen = new Set<string>();
+  let incomplete = 0;   // client modules and asset directories that did not make it into dist
   while (moduleQueue.length) {
     const route = moduleQueue.shift()!;
     if (moduleSeen.has(route)) continue;
     moduleSeen.add(route);
     try {
       const { status, body } = await fetchText(cfg.baseURL + route, timeoutMs);
-      if (status !== 200) { warnings.push(`module ${route} → HTTP ${status}; the frozen graph is incomplete.`); continue; }
+      if (status !== 200) { incomplete++; warnings.push(`module ${route} → HTTP ${status}; the frozen graph is incomplete.`); continue; }
       await writeInto(dist, routeToDistPath(route, false), rewriteRefs(body, ".js", bp));
       modules.push(route);
       moduleQueue.push(...scanModuleImports(body, route));
     } catch (e) {
+      incomplete++;
       warnings.push(`module ${route} failed: ${(e as Error).message}`);
     }
   }
@@ -198,7 +211,7 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
   // 3. Static assets copied verbatim under their prefix.
   const assets: ExportReport["assets"] = [];
   for (const { prefix, dir } of cfg.assets ?? []) {
-    const files = await copyAssetDir(dir, join(dist, prefix.replace(/^\/+/, "")), bp, (warning) => warnings.push(warning));
+    const files = await copyAssetDir(dir, join(dist, prefix.replace(/^\/+/, "")), bp, (warning) => { incomplete++; warnings.push(warning); });
     assets.push({ prefix, files });
     log(`  ⧉ ${prefix}  (${files} file${files === 1 ? "" : "s"})`);
   }
@@ -229,7 +242,7 @@ export async function exportSite(cfg: ExportConfig): Promise<ExportReport> {
 
   const okPages = pages.filter((p) => p.ok).length;
   log(`[export] done: ${okPages}/${pages.length} pages, ${dataRoutes.filter((d) => d.ok).length}/${(cfg.dataRoutes ?? []).length} data routes, ${modules.length} frozen modules, ${assets.reduce((s, a) => s + a.files, 0)} asset files.`);
-  const ok = pages.every((p) => p.ok) && dataRoutes.every((d) => d.ok);
-  if (!ok) log(`[export] INCOMPLETE: ${pages.filter((p) => !p.ok).length} page(s) and ${dataRoutes.filter((d) => !d.ok).length} data route(s) failed; do not ship this dist.`);
+  const ok = pages.every((p) => p.ok) && dataRoutes.every((d) => d.ok) && incomplete === 0;
+  if (!ok) log(`[export] INCOMPLETE: ${pages.filter((p) => !p.ok).length} page(s) and ${dataRoutes.filter((d) => !d.ok).length} data route(s) and ${incomplete} module(s) or asset dir(s) failed; do not ship this dist.`);
   return { distDir: dist, basePath: bp, pages, dataRoutes, assets, modules, warnings, ok };
 }

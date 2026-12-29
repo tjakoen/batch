@@ -127,3 +127,10 @@ describe("rewriteOrigin", () => {
     expect(rewriteOrigin(xml, "http://localhost:3330", undefined)).toBe(xml);
   });
 });
+
+describe("srcset", () => {
+  test("every root-absolute candidate gets the base path; others are left alone", () => {
+    const out = rewriteRefs(`<img srcset="/a.png 1x, /b.png 2x,/c.png 3x, //cdn/d.png 4x, e.png 5x">`, ".html", "/repo");
+    expect(out).toBe(`<img srcset="/repo/a.png 1x, /repo/b.png 2x,/repo/c.png 3x, //cdn/d.png 4x, e.png 5x">`);
+  });
+});

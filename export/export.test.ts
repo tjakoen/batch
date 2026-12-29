@@ -178,3 +178,27 @@ describe("failures are stated in the report, not left to the caller", () => {
     expect(data.ok).toBe(false);
   });
 });
+
+describe("what makes a report not ok", () => {
+  test("a client module that 404s", async () => {
+    const report = await exportSite({ baseURL, distDir: join(dist, "bad-module"), pages: [], moduleEntries: ["/modules/nope.js"] });
+    expect(report.ok).toBe(false);
+  });
+
+  test("an asset directory that cannot be read", async () => {
+    const report = await exportSite({ baseURL, distDir: join(dist, "bad-asset"), pages: [],
+      assets: [{ prefix: "/x", dir: join(assetsSrc, "nope") }] });
+    expect(report.ok).toBe(false);
+  });
+
+  test("nothing: a binary data route is written byte for byte", async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71, 0, 255, 254]);
+    const binary = Bun.serve({ port: 0, fetch: () => new Response(bytes, { headers: { "Content-Type": "image/png" } }) });
+    try {
+      const out = join(dist, "binary");
+      const report = await exportSite({ baseURL: `http://localhost:${binary.port}`, distDir: out, pages: [], dataRoutes: ["/og.png"] });
+      expect(report.ok).toBe(true);
+      expect(new Uint8Array(await readFile(join(out, "og.png")))).toEqual(bytes);
+    } finally { binary.stop(true); }
+  });
+});
