@@ -1,6 +1,6 @@
 {
   "name": "@tjakoen/batch",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "BATCH — a no-build, server-rendered hypermedia substrate (Bun · Addressable · TypeScript · CSS · works with htmx).",
   "type": "module",
   "license": "Apache-2.0",
@@ -28,7 +28,10 @@
     "export",
     "http",
     "platform",
-    "render"
+    "render",
+    "NOTICE",
+    "!**/*.test.ts",
+    "!**/__fixtures__"
   ],
   "scripts": {
     "check": "tsc --noEmit",
