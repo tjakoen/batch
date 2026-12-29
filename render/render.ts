@@ -88,15 +88,24 @@ function format(v: unknown): string {
 // Attributes whose VALUE is a URL — a data-driven `javascript:` / `data:` scheme
 // is an XSS vector that HTML-quote-escaping does NOT neutralize. Block it.
 const URL_ATTRS = new Set([
-  "href", "src", "action", "formaction", "xlink:href", "poster", "background", "ping",
+  "href", "src", "action", "formaction", "xlink:href", "poster", "background", "ping", "data",
   "hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete",   // htmx request targets are URLs too
 ]);
-const SAFE_URL = /^(?:https?:|mailto:|tel:|\/|\.\/|\.\.\/|#|\?)/i;
-function safeAttr(attr: string, value: string): string {
-  if (!URL_ATTRS.has(attr.toLowerCase())) return value;
-  const trimmed = value.trim();
-  if (trimmed === "" || SAFE_URL.test(trimmed)) return value;
-  return "";   // unknown/unsafe scheme (javascript:, data:, vbscript:, …) → drop
+const SAFE_SCHEME = /^(?:https?|mailto|tel):/i;
+const ANY_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/** The value to write for a bound attribute, or `null` when it must not be written at all. */
+function safeAttr(attr: string, value: string): string | null {
+  const name = attr.toLowerCase();
+  if (name === "srcdoc") return value === "" ? "" : null;   // a whole document: never bindable
+  if (!URL_ATTRS.has(name)) return value;
+  // Judge what the browser will see: it ignores tabs and newlines anywhere in a URL, and leading
+  // control characters and spaces, so `java\tscript:` is still `javascript:`.
+  // oxlint-disable-next-line no-control-regex
+  const seen = value.replace(/[\t\n\r]/g, "").replace(/^[\u0000-\u0020]+/, "");
+  if (ANY_SCHEME.test(seen) && !SAFE_SCHEME.test(seen)) return null;   // javascript:, data:, vbscript:, …
+  // setAttribute escapes quotes only, so an `&` left raw would let `javascript&colon;` decode in the browser.
+  return value.replace(/&/g, "&amp;");
 }
 
 export function createRenderer(config: RenderConfig) {
@@ -134,6 +143,13 @@ export function createRenderer(config: RenderConfig) {
   function onMissing(component: string, path: string) {
     if (config.missing === "ignore") return;
     const msg = `[render] unknown binding "${path}" in <${component}>`;
+    if (config.missing === "throw") throw new Error(msg);
+    console.warn(msg);
+  }
+  // A value refused for safety is reported like a missing binding, never dropped in silence.
+  function onDropped(component: string, attr: string, path: string) {
+    if (config.missing === "ignore") return;
+    const msg = `[render] dropped unsafe "${attr}" from binding "${path}" in <${component}>`;
     if (config.missing === "throw") throw new Error(msg);
     console.warn(msg);
   }
@@ -214,14 +230,16 @@ export function createRenderer(config: RenderConfig) {
           const res = r(path);
           if (!res.found) onMissing(name, path);
           const v = safeAttr(attr, format(res.value));   // scheme guard for URL attrs
+          if (v === null) onDropped(name, attr, path);
           // empty/absent value → omit the attribute entirely (e.g. no inert hx-post="")
-          if (v !== "") el.setAttribute(attr, v);
+          else if (v !== "") el.setAttribute(attr, v);
         },
       });
     }
     let html = await rw.transform(new Response(tpl)).text();
 
-    // PASS 2 — expand every known component tag.
+    // PASS 2 — expand every known component tag. The template REPLACES the tag, so anything written
+    // between a component's open and close tags is discarded: there are no slots, only attributes.
     const jobs: Array<Promise<string>> = [];
     let rw2 = new HTMLRewriter();
     for (const comp of names) {

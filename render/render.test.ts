@@ -158,3 +158,32 @@ test("bounded data-driven recursion still renders", async () => {
   const out = await tree.render("t-node", { name: "a", kids: [{ name: "b", kids: [{ name: "c" }] }] });
   expect(out).toContain(">c<");
 });
+
+test("a relative URL with no ./ prefix is kept, and & is escaped", async () => {
+  const strict = createRenderer({ componentsDir: FIXTURES, missing: "throw" });
+  for (const url of ["about.html", "img/a.png", "/a", "https://x.test/a", "mailto:a@x.test"])
+    expect(await strict.render("x-link", { url })).toContain(`href="${url}"`);
+  expect(await strict.render("x-link", { url: "a?x=1&y=2" })).toContain(`href="a?x=1&amp;y=2"`);
+});
+
+test("no spelling of a script scheme survives a bound URL", async () => {
+  for (const url of ["JaVaScRiPt:alert(1)", " \u0001javascript:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x"])
+    expect(await r.render("x-link", { url })).not.toContain(" href=");
+  // a character reference must not decode into a scheme in the browser
+  expect(await r.render("x-link", { url: "javascript&colon;alert(1)" })).toContain(`javascript&amp;colon;`);
+});
+
+test("a dropped value is reported: throws under missing: throw", async () => {
+  const strict = createRenderer({ componentsDir: FIXTURES, missing: "throw" });
+  await expect(strict.render("x-link", { url: "javascript:alert(1)" })).rejects.toThrow(/dropped unsafe "href"/);
+});
+
+test("object data is scheme-guarded and srcdoc is never bindable", async () => {
+  const inline = createRenderer({
+    templates: { "x-obj": `<object data-bind-data="u"></object><iframe data-bind-srcdoc="d"></iframe>` },
+    missing: "ignore",
+  });
+  const out = await inline.render("x-obj", { u: "javascript:alert(1)", d: "<script>alert(1)</script>" });
+  expect(out).not.toContain(" data=");
+  expect(out).not.toContain(" srcdoc=");
+});
