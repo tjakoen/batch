@@ -1,6 +1,6 @@
 // batch/http/static.ts — generic static serving; root is INJECTED
 import type { Runtime } from "../platform/runtime.ts";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { extname, join, normalize, relative, resolve, sep } from "node:path";
 
 // Extension → Content-Type. The fallback for an extensionless route is text/html (every such route is a page); an unknown
 // extension is application/octet-stream, because HTML is silently wrong for anything binary: a browser handed a PDF or
@@ -44,6 +44,9 @@ export function makeStatic(rt: Runtime, root: string) {
     const path = resolve(normalize(join(ROOT, rel)));
     // separator-aware containment: "/p/frontend-secret" must NOT pass for ROOT "/p/frontend"
     if (path !== ROOT && !path.startsWith(ROOT + sep)) return new Response("Forbidden", { status: 403 });
+    // Dotfiles (`.env`, `.git/`) are never served; `.well-known` is the one public convention.
+    const hidden = relative(ROOT, path).split(sep).some((part) => part.startsWith(".") && part !== ".well-known");
+    if (hidden) return new Response("Not found", { status: 404 });
     if (!(await rt.fileExists(path))) return new Response("Not found", { status: 404 });
     const ext = extname(path).toLowerCase();
     // No extension is a page route, so HTML is right. An extension we do not know is a file, and

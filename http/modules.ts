@@ -26,7 +26,7 @@
 import type { Runtime } from "../platform/runtime.ts";
 import { extname, join, resolve, sep } from "node:path";
 
-const CLIENT_EXT = new Set([".ts", ".tsx", ".mts", ".js", ".mjs"]);
+const CLIENT_EXT = new Set([".ts", ".mts", ".js", ".mjs"])   // no .tsx: JSX needs a runtime import;
 
 /** A bare specifier (npm/node/bun) — anything not relative (`./`, `../`) or root/absolute-URL (`/`, a
  *  scheme). In a zero-dep stack a bare import in a client module is always a server-only leak. Returns
@@ -75,7 +75,7 @@ export function rewriteTsSpecifiers(js: string): string {
 /** Serve TypeScript/JS modules to the browser, transpiled on request.
  *  `roots` maps the first URL segment under the prefix to a directory, e.g. `{ grain: "./grain" }`
  *  serves "/modules/grain/ai/contract.js" from "./grain/ai/contract.ts" (a `.js` URL falls back to the
- *  `.ts`/`.tsx` source on disk). Relative imports inside a module resolve by URL and get transpiled the
+ *  `.ts` source on disk). Relative imports inside a module resolve by URL and get transpiled the
  *  same way, recursively; their TS extensions are rewritten to `.js` (see rewriteTsSpecifiers) so the
  *  whole browser-facing graph is `.js` — required for static freezes (Pages MIME), same URLs in dev. */
 export function makeModuleServer(
@@ -109,12 +109,8 @@ export function makeModuleServer(
     if (!CLIENT_EXT.has(extname(file))) return new Response("Unsupported module type", { status: 415 });
     if (!(await rt.fileExists(file))) {
       // a `.js` URL serves its TypeScript source: the browser-facing graph is `.js`, disk stays `.ts`.
-      const tsFallback = extname(file) === ".js"
-        ? [file.slice(0, -3) + ".ts", file.slice(0, -3) + ".tsx"]
-        : [];
-      const found = (await Promise.all(tsFallback.map(async (f) => (await rt.fileExists(f)) ? f : null)))
-        .find((f) => f !== null);
-      if (!found) return new Response("Not found", { status: 404 });
+      const found = file.slice(0, -3) + ".ts";
+      if (extname(file) !== ".js" || !(await rt.fileExists(found))) return new Response("Not found", { status: 404 });
       file = found;
     }
 

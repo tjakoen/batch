@@ -67,3 +67,13 @@ test("traversal is still refused, and a missing file is still a 404", async () =
   expect((await makeStatic(rt, "/root")("/../secret.pdf")).status).toBe(403);
   expect((await makeStatic(missing, "/root")("/gone.pdf")).status).toBe(404);
 });
+
+test("dotfiles under a mount are a 404, .well-known excepted", async () => {
+  const serve = makeStatic(rt, "/root");
+  for (const path of ["/.env", "/.git/config", "/a/.secret.txt"]) expect((await serve(path)).status).toBe(404);
+  expect((await serve("/.well-known/security.txt")).status).toBe(200);
+});
+
+test("a dot directory ABOVE the mount root does not hide the mount", async () => {
+  expect((await makeStatic(rt, "/home/.cache/site")("/a.txt")).status).toBe(200);
+});

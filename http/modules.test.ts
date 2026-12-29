@@ -94,3 +94,9 @@ describe("makeModuleServer", () => {
     expect((await server.serve("/modules/grain/ai/helper.ts")).status).toBe(200);
   });
 });
+
+test("a .tsx module is refused rather than thrown at the transpiler", async () => {
+  const rt = { fileExists: async () => true, readFile: async () => "export const a = <p/>;" };
+  const res = await makeModuleServer(rt, { roots: { x: "/root" } }).serve("/modules/x/a.tsx");
+  expect(res.status).toBe(415);
+});
