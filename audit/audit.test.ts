@@ -75,4 +75,4 @@ test.skipIf(!hasChromium)("audit measures a local page and probes endpoints", as
     expect(report.pages[1]!.ok).toBe(false);
     expect(report.endpoints).toEqual({ "/robots.txt": 200, "/sitemap.xml": 404 });
   } finally { server.stop(true); }
-});
+}, 60_000);   // a cold first launch of Chromium has taken 30 s, past Bun's 5 s default
