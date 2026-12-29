@@ -31,19 +31,37 @@ name: Publish package
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write # OIDC token for trusted publishing
-
-concurrency:
-  group: publish
-  cancel-in-progress: false
 
 jobs:
-  publish:
+  # The same three commands a contributor runs. Publishing waits on them.
+  gates:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2 # the version the container gates run
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run check
+      - run: bun test
+      - run: bun run lint
+
+  publish:
+    needs: gates
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC token for trusted publishing
+    concurrency:
+      group: publish
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
